@@ -1,11 +1,14 @@
 import Cocoa
 
+let borderLayerName = "bottomBorderLayer"
+let borderHeight = 1.0
+
 /// Titlebar tabs for macOS 13 to 15.
 class TitlebarTabsVenturaTerminalWindow: TerminalWindow {
     /// Titlebar tabs can't support the update accessory because of the way we layout
     /// the native tabs back into the menu bar.
     override var supportsUpdateAccessory: Bool { false }
-    
+
     /// This is used to determine if certain elements should be drawn light or dark and should
     /// be updated whenever the window background color or surrounding elements changes.
     fileprivate var isLightTheme: Bool = false
@@ -15,6 +18,7 @@ class TitlebarTabsVenturaTerminalWindow: TerminalWindow {
             guard let titlebarContainer else { return }
             titlebarContainer.wantsLayer = true
             titlebarContainer.layer?.backgroundColor = titlebarColor.cgColor
+            updateTabsBorder()
         }
     }
 
@@ -118,6 +122,7 @@ class TitlebarTabsVenturaTerminalWindow: TerminalWindow {
 
         updateNewTabButtonOpacity()
         updateNewTabButtonImage()
+        updateTabsBorder()
     }
 
     override func updateConstraintsIfNeeded() {
@@ -502,6 +507,45 @@ class TitlebarTabsVenturaTerminalWindow: TerminalWindow {
         for subview in view.subviews {
             markHierarchyForLayout(subview)
         }
+    }
+    private func updateTabsBorder() {
+        guard let keyWindow = NSApp.keyWindow else { return }
+
+        let activeTabIndex = windowController?.window?.tabbedWindows?.firstIndex(of: keyWindow) ?? 0
+        if let windowButtonsBackdrop = windowButtonsBackdrop {
+            updateTabBorder(for: windowButtonsBackdrop, isHidden: activeTabIndex == 0)
+        }
+
+        guard let titlebarContainer else { return }
+        let newTabButtonBackgroundView = titlebarContainer.firstDescendant(withClassName: "NSTabBarNewTabButton")?.subviews.first
+        if let newTabButtonBackgroundView = newTabButtonBackgroundView {
+            updateTabBorder(for: newTabButtonBackgroundView)
+        }
+
+        let tabBackgroundViews = titlebarContainer.descendants(withClassName: "NSTabButton").map { $0.subviews.first }
+        for (index, tabBackgroundView) in tabBackgroundViews.enumerated() {
+            if let tabBackgroundView = tabBackgroundView {
+                print("tab index: ", index, "activeIndex", activeTabIndex, "view:", tabBackgroundView, "views:", tabBackgroundViews)
+                updateTabBorder(for: tabBackgroundView, isHidden: tabBackgroundView == tabBackgroundViews.last)
+            }
+         }
+    }
+
+    private func updateTabBorder(for view: NSView, isHidden: Bool = false) {
+        view.wantsLayer = true
+        guard let viewLayer = view.layer else { return }
+
+        // Create or reuse a border layer
+        let borderLayer = viewLayer.sublayers?.first(where: { $0.name == borderLayerName }) ?? {
+            let l = CALayer()
+            l.name = borderLayerName
+            l.autoresizingMask = [.layerWidthSizable]
+            l.frame = CGRect(x: 0, y: 0, width: viewLayer.bounds.width, height: borderHeight)
+            viewLayer.addSublayer(l)
+            return l
+        }()
+        borderLayer.isHidden = isHidden
+        borderLayer.backgroundColor = titlebarColor.highlight(withLevel: 0.13)?.cgColor
     }
 }
 
